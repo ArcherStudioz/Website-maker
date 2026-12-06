@@ -23,15 +23,40 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Find the project (works even if uploaded inside a folder or as a zip)
+        id: find
+        shell: bash
+        run: |
+          set -e
+          echo "Files in repo:"
+          find . -not -path './.git/*' -type f | head -60
+          if [ -z "$(find . -name settings.gradle -not -path './.git/*' | head -1)" ]; then
+            echo "settings.gradle not found, trying to unzip uploaded zip files"
+            find . -iname '*.zip' -not -path './.git/*' -print0 | while IFS= read -r -d '' z; do
+              unzip -o -q "$z" -d "$GITHUB_WORKSPACE/unzipped_project" || true
+            done
+          fi
+          S=$(find . -name settings.gradle -not -path './.git/*' | head -1)
+          if [ -z "$S" ]; then
+            echo "ERROR: settings.gradle not found anywhere in the repository."
+            exit 1
+          fi
+          D=$(dirname "$S")
+          echo "Project folder: $D"
+          echo "dir=$D" >> "$GITHUB_OUTPUT"
+
       - name: Build debug APK
-        run: gradle assembleDebug --no-daemon
+        working-directory: ${{ steps.find.outputs.dir }}
+        run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk WebsiteMaker.apk
+        shell: bash
+        run: |
+          A=$(find . -name 'app-debug.apk' -path '*outputs/apk/debug*' | head -1)
+          cp "$A" "$GITHUB_WORKSPACE/WebsiteMaker.apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: WebsiteMaker-apk
           path: WebsiteMaker.apk
-          
